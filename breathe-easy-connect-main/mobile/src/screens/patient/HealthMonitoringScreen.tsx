@@ -8,7 +8,7 @@ import { AppHaptics } from "../../utils/haptics";
 
 export const HealthMonitoringScreen = () => {
   const { user } = useAuth();
-  const { latestVitalsUpdate, isConnected } = useSocket();
+  const { latestVitalsUpdate, isConnected, isFirebaseConnected } = useSocket();
   const [history, setHistory] = useState<any[]>([]);
   const [selectedRange, setSelectedRange] = useState("1h");
   const [lastUpdated, setLastUpdated] = useState<string>("Just now");
@@ -22,8 +22,8 @@ export const HealthMonitoringScreen = () => {
         setHistory(res.data.data);
         setLastUpdated(new Date().toLocaleTimeString());
       }
-    } catch (e) {
-      console.error("Fetch Health Error:", e);
+    } catch (e: any) {
+      console.warn("Cloud health history unavailable (using live Firebase stream):", e?.message || e);
     } finally {
       setRefreshing(false);
     }
@@ -66,10 +66,10 @@ export const HealthMonitoringScreen = () => {
     >
       <Text style={styles.title}>Live Health Monitoring</Text>
       <View style={styles.freshnessRow}>
-        <View style={[styles.dot, { backgroundColor: isConnected ? "#10b981" : "#f59e0b" }]} />
+        <View style={[styles.dot, { backgroundColor: isConnected || isFirebaseConnected ? "#10b981" : "#f59e0b" }]} />
         <Text style={styles.freshnessText}>
-          {isConnected
-            ? `Data connection live • Last updated ${lastUpdated}`
+          {isConnected || isFirebaseConnected
+            ? `${isFirebaseConnected && !isConnected ? "Firebase hardware stream live" : "Data connection live"} • Last updated ${lastUpdated}`
             : "Data connection interrupted"}
         </Text>
       </View>

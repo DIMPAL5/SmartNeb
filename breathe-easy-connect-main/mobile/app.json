@@ -2,7 +2,7 @@
   "expo": {
     "name": "SmartNeb Health",
     "slug": "smartneb-health",
-    "version": "2.0.8",
+    "version": "2.0.9",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -25,7 +25,7 @@
     },
     "android": {
       "package": "com.smartneb.health",
-      "versionCode": 12,
+      "versionCode": 13,
       "usesCleartextTraffic": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

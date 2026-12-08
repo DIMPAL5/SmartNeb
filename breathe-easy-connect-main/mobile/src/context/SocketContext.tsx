@@ -22,6 +22,7 @@ export interface NebulizerControlState {
 interface SocketContextType {
   socket: Socket | null;
   isConnected: boolean;
+  isFirebaseConnected: boolean;
   latestVitalsUpdate: any;
   emergencyAlert: any;
   nebulizerState: NebulizerControlState | null;
@@ -35,6 +36,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const { user } = useAuth();
   const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
+  const [isFirebaseConnected, setIsFirebaseConnected] = useState(false);
   const [latestVitalsUpdate, setLatestVitalsUpdate] = useState<any>(null);
   const [emergencyAlert, setEmergencyAlert] = useState<any>(null);
   const [nebulizerState, setNebulizerState] = useState<NebulizerControlState | null>(null);
@@ -42,6 +44,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // 1. Direct Firebase Realtime Database live stream for ESP32 hardware
   useEffect(() => {
     const unsubscribeFirebase = subscribeFirebaseTelemetry((telemetry: FirebaseTelemetryData) => {
+      setIsFirebaseConnected(true);
       setLatestVitalsUpdate((prev: any) => ({
         source: "firebase_rtdb",
         telemetry: {
@@ -150,6 +153,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       value={{
         socket,
         isConnected,
+        isFirebaseConnected,
         latestVitalsUpdate,
         emergencyAlert,
         nebulizerState,

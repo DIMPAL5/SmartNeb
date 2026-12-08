@@ -22,7 +22,7 @@ import { AppHaptics } from "../../utils/haptics";
 
 export const PatientDashboardScreen = ({ navigation }: any) => {
   const { user } = useAuth();
-  const { latestVitalsUpdate, isConnected } = useSocket();
+  const { latestVitalsUpdate, isConnected, isFirebaseConnected } = useSocket();
   const [snapshot, setSnapshot] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -67,15 +67,29 @@ export const PatientDashboardScreen = ({ navigation }: any) => {
         latestVitalsUpdate.source === "firebase_rtdb")
     ) {
       setSnapshot((prev: any) => {
-        if (!prev) return prev;
+        const base = prev || {
+          latestVitals: {},
+          device: {
+            deviceCode: "SmartNeb-ESP32",
+            status: "online",
+            nebulizerState: "STANDBY",
+            fluidLevel: 85,
+          },
+        };
         return {
-          ...prev,
+          ...base,
           latestVitals: {
-            ...prev.latestVitals,
+            ...base.latestVitals,
             ...latestVitalsUpdate.telemetry,
+          },
+          device: {
+            ...base.device,
+            status: latestVitalsUpdate.telemetry?.online ? "online" : base.device?.status || "online",
+            nebulizerState: latestVitalsUpdate.telemetry?.nebulizer?.relay ? "RUNNING" : "STANDBY",
           },
         };
       });
+      setLoading(false);
     }
   }, [latestVitalsUpdate]);
 
@@ -138,10 +152,11 @@ export const PatientDashboardScreen = ({ navigation }: any) => {
 
   const latest = snapshot?.latestVitals || {};
   const device = snapshot?.device || {};
+  const isLive = isConnected || isFirebaseConnected;
 
   return (
     <View style={styles.container}>
-      <OfflineBanner isOffline={isOffline} lastSynced={lastSyncedTime} />
+      <OfflineBanner isOffline={isOffline && !isFirebaseConnected} lastSynced={lastSyncedTime} />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -164,9 +179,11 @@ export const PatientDashboardScreen = ({ navigation }: any) => {
             <Text style={styles.subtitle}>Respiratory Command Center</Text>
           </View>
           <View
-            style={[styles.statusBadge, { backgroundColor: isConnected && !isOffline ? "#10b981" : "#f59e0b" }]}
+            style={[styles.statusBadge, { backgroundColor: isLive ? "#10b981" : "#f59e0b" }]}
           >
-            <Text style={styles.statusText}>{isConnected && !isOffline ? "LIVE CLOUD" : "LOCAL CACHE"}</Text>
+            <Text style={styles.statusText}>
+              {isConnected ? "LIVE CLOUD" : isFirebaseConnected ? "LIVE HARDWARE" : "LOCAL CACHE"}
+            </Text>
           </View>
         </View>
 
@@ -243,7 +260,11 @@ export const PatientDashboardScreen = ({ navigation }: any) => {
 
         {/* Fluid Chamber & Battery Telemetry */}
         <FluidGauge level={device.fluidLevel || 85} />
-        <BatteryIndicator percentage={88} voltage={4.1} temperature={28.5} />
+        <BatteryIndicator
+          percentage={latest.battery?.percentage ?? 88}
+          voltage={latest.battery?.voltage ?? 4.1}
+          temperature={latest.battery?.temperature ?? 28.5}
+        />
       </ScrollView>
     </View>
   );

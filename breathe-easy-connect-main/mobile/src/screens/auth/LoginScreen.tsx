@@ -28,7 +28,7 @@ import {
 } from "../../config";
 
 export const LoginScreen = () => {
-  const { login, register } = useAuth();
+  const { login, register, loginDirectHardware } = useAuth();
   const [isRegistering, setIsRegistering] = useState(false);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -143,15 +143,30 @@ export const LoginScreen = () => {
       }
     } catch (err: any) {
       let msg = "";
-      if (!err.response) {
-        msg = `Network connection failed.\nCould not reach server at:\n${getActiveApiUrl()}\n\nTip: Tap '⚙️ Server Connection Settings' below to test latency or select 'Live Cloud'.`;
+      if (err?.isAxiosError && !err.response) {
+        msg = `Network connection failed.\nCould not reach server at:\n${getActiveApiUrl()}\n\nTip: Tap '⚡ Direct Hardware Mode' below to connect directly to your ESP32 over Firebase.`;
       } else {
         msg =
           err.response?.data?.error ||
+          err.message ||
           (isRegistering ? "Registration failed. Please try again." : "Login failed. Please check credentials.");
       }
       setErrorMessage(msg);
       Alert.alert(isRegistering ? "Registration Failed" : "Sign In Failed", msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDirectHardwareLogin = async () => {
+    Keyboard.dismiss();
+    setLoading(true);
+    setErrorMessage("");
+    try {
+      await loginDirectHardware(role);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to enter Direct Hardware Mode.";
+      setErrorMessage(msg);
     } finally {
       setLoading(false);
     }
@@ -271,6 +286,16 @@ export const LoginScreen = () => {
               {isRegistering
                 ? "Already have an account? Sign In"
                 : "Don't have an account? Create Account"}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.directHardwareButton}
+            onPress={handleDirectHardwareLogin}
+            disabled={loading}
+          >
+            <Text style={styles.directHardwareButtonText}>
+              ⚡ Direct Hardware Mode (Firebase Live)
             </Text>
           </TouchableOpacity>
 
@@ -475,6 +500,20 @@ const styles = StyleSheet.create({
     color: "#38bdf8",
     fontSize: 13,
     fontWeight: "600",
+  },
+  directHardwareButton: {
+    backgroundColor: "rgba(16, 185, 129, 0.14)",
+    borderWidth: 1,
+    borderColor: "rgba(16, 185, 129, 0.4)",
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: "center",
+    marginTop: 12,
+  },
+  directHardwareButtonText: {
+    color: "#34d399",
+    fontSize: 13,
+    fontWeight: "700",
   },
   errorContainer: {
     backgroundColor: "rgba(239, 68, 68, 0.12)",
