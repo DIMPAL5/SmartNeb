@@ -1,8 +1,14 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { storage } from "../utils/storage";
 import { apiClient } from "../api/client";
-
 import { registerForPushNotificationsAsync } from "../utils/notifications";
+import {
+  BUILTIN_DEMO_ACCOUNTS,
+  KEY_LOCAL_ACTIVE_USER,
+  getAllKnownAccounts,
+  recordLocalAuditEvent,
+  saveLocalAccount,
+} from "../utils/adminRegistry";
 
 export type AppRole = "patient" | "doctor" | "caregiver" | "admin" | "super_admin";
 
@@ -28,76 +34,7 @@ interface AuthContextType {
   updateUserContext: (partial: Partial<UserContext>) => void;
 }
 
-interface StoredLocalAccount {
-  email: string;
-  password: string;
-  user: UserContext;
-}
-
 const LOCAL_SESSION_TOKEN = "local-firebase-session";
-const KEY_LOCAL_USERS = "localUsersRegistry";
-const KEY_LOCAL_ACTIVE_USER = "localActiveUser";
-
-const BUILTIN_DEMO_ACCOUNTS: StoredLocalAccount[] = [
-  {
-    email: "patient@smartneb.com",
-    password: "Patient@123",
-    user: {
-      userId: "demo-patient-1",
-      email: "patient@smartneb.com",
-      fullName: "Jane Patient",
-      role: "patient",
-      patientId: "Patient1",
-      doctorId: null,
-      caregiverId: null,
-    },
-  },
-  {
-    email: "doctor@smartneb.com",
-    password: "Doctor@123",
-    user: {
-      userId: "demo-doctor-1",
-      email: "doctor@smartneb.com",
-      fullName: "Dr. Robert Smith",
-      role: "doctor",
-      patientId: null,
-      doctorId: "demo-doctor-1",
-      caregiverId: null,
-    },
-  },
-  {
-    email: "caregiver@smartneb.com",
-    password: "Caregiver@123",
-    user: {
-      userId: "demo-caregiver-1",
-      email: "caregiver@smartneb.com",
-      fullName: "Caregiver Demo",
-      role: "caregiver",
-      patientId: null,
-      doctorId: null,
-      caregiverId: "demo-caregiver-1",
-    },
-  },
-];
-
-async function getLocalAccounts(): Promise<StoredLocalAccount[]> {
-  try {
-    const raw = await storage.getItem(KEY_LOCAL_USERS);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {}
-  return [];
-}
-
-async function saveLocalAccount(account: StoredLocalAccount): Promise<void> {
-  const accounts = await getLocalAccounts();
-  const normalizedEmail = account.email.trim().toLowerCase();
-  const filtered = accounts.filter((a) => a.email.trim().toLowerCase() !== normalizedEmail);
-  filtered.push({ ...account, email: normalizedEmail });
-  await storage.setItem(KEY_LOCAL_USERS, JSON.stringify(filtered));
-}
 
 function isServerUnreachable(err: any): boolean {
   if (!err) return false;
@@ -191,8 +128,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await saveLocalAccount({
           email: normalizedEmail,
           password: pass,
+          source: "cloud",
           user: res.data.user,
         });
+        await recordLocalAuditEvent("USER_LOGIN", res.data.user.fullName, `${normalizedEmail} (${res.data.user.role})`);
         setUser(res.data.user);
         void registerForPushNotificationsAsync();
       }
@@ -202,9 +141,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw err;
       }
 
-      // Cloud backend unreachable: fall back to locally registered or demo accounts
-      const localAccounts = await getLocalAccounts();
-      const allAccounts = [...localAccounts, ...BUILTIN_DEMO_ACCOUNTS];
+      // Cloud backend unreachable: fall back to locally registered or built-in accounts (including admin)
+      const allAccounts = await getAllKnownAccounts();
       const match = allAccounts.find(
         (a) => a.email.trim().toLowerCase() === normalizedEmail
       );
@@ -219,6 +157,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw new Error("Invalid email or password.");
       }
 
+      await recordLocalAuditEvent("USER_LOGIN", match.user.fullName, `${normalizedEmail} (${match.user.role})`);
       await persistLocalSession(match.user);
     } finally {
       setIsLoading(false);
@@ -252,9 +191,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw err;
       }
 
-      // Cloud backend unreachable: create local account synced to Firebase hardware node Patient1
-      const localAccounts = await getLocalAccounts();
-      const alreadyExists = [...localAccounts, ...BUILTIN_DEMO_ACCOUNTS].some(
+      // Cloud backend unreachable: create local account and register it for Admin visibility
+      const allAccounts = await getAllKnownAccounts();
+      const alreadyExists = allAccounts.some(
         (a) => a.email.trim().toLowerCase() === normalizedEmail
       );
       if (alreadyExists) {
@@ -267,7 +206,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         email: normalizedEmail,
         fullName: trimmedName,
         role,
-        patientId: role === "patient" ? "Patient1" : null,
+        patientId: role === "patient" ? `patient-${idSuffix}` : null,
         doctorId: role === "doctor" ? `doc-${idSuffix}` : null,
         caregiverId: role === "caregiver" ? `cg-${idSuffix}` : null,
       };
@@ -275,8 +214,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await saveLocalAccount({
         email: normalizedEmail,
         password: pass,
+        source: "local",
+        createdAt: new Date().toISOString(),
         user: localUser,
       });
+      await recordLocalAuditEvent("USER_REGISTERED", trimmedName, `${normalizedEmail} (${role})`);
       await persistLocalSession(localUser);
     } finally {
       setIsLoading(false);
@@ -286,14 +228,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginDirectHardware = async (role: AppRole = "patient") => {
     setIsLoading(true);
     try {
+      const safeRole: AppRole = role === "admin" || role === "super_admin" ? "patient" : role;
       const directUser: UserContext = {
         userId: "direct-hardware-patient1",
         email: "patient@smartneb.com",
         fullName: "SmartNeb Patient",
-        role,
-        patientId: role === "patient" ? "Patient1" : null,
-        doctorId: role === "doctor" ? "demo-doctor-1" : null,
-        caregiverId: role === "caregiver" ? "demo-caregiver-1" : null,
+        role: safeRole,
+        patientId: safeRole === "patient" ? "Patient1" : null,
+        doctorId: safeRole === "doctor" ? "demo-doctor-1" : null,
+        caregiverId: safeRole === "caregiver" ? "demo-caregiver-1" : null,
       };
       await persistLocalSession(directUser);
     } finally {

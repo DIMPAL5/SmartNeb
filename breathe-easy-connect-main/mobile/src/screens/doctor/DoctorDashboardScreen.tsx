@@ -5,6 +5,7 @@ import { apiClient } from "../../api/client";
 import { SkeletonRosterItem } from "../../components/SkeletonLoader";
 import { OfflineBanner } from "../../components/OfflineBanner";
 import { OfflineCache } from "../../utils/offlineCache";
+import { getLocalAssignedPatientsForStaff } from "../../utils/adminRegistry";
 import { AppHaptics } from "../../utils/haptics";
 import { exportHealthSummaryPdf } from "../../utils/pdfExporter";
 
@@ -29,12 +30,19 @@ export const DoctorDashboardScreen = ({ navigation }: any) => {
         await OfflineCache.cacheDoctorRoster(doctorId, res.data.patients);
       }
     } catch (e: any) {
-      console.warn("API request failed, retrieving cached doctor roster:", e.message);
-      const cached = await OfflineCache.getCachedDoctorRoster<any[]>(doctorId);
-      if (cached) {
-        setPatients(cached.data);
+      console.warn("API request failed, retrieving local/cached doctor roster:", e.message);
+      const localAssigned = await getLocalAssignedPatientsForStaff("doctor", doctorId);
+      if (localAssigned.length > 0) {
+        setPatients(localAssigned);
         setIsOffline(true);
-        setLastSyncedTime(cached.formattedTime);
+        setLastSyncedTime("Local / Firebase");
+      } else {
+        const cached = await OfflineCache.getCachedDoctorRoster<any[]>(doctorId);
+        if (cached) {
+          setPatients(cached.data);
+          setIsOffline(true);
+          setLastSyncedTime(cached.formattedTime);
+        }
       }
     } finally {
       setLoading(false);

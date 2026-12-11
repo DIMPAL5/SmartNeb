@@ -59,12 +59,26 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({ navigationRef }) => {
     { name: "Profile", label: "Caregiver Profile", icon: "👤" },
   ];
 
+  const adminNavItems = [
+    { name: "AdminHome", label: "Admin Console", icon: "⚙️" },
+    { name: "Profile", label: "Admin Profile", icon: "👤" },
+  ];
+
+  const superAdminNavItems = [
+    { name: "SuperAdminHome", label: "Audit Console", icon: "🛡️" },
+    { name: "Profile", label: "Profile & Settings", icon: "👤" },
+  ];
+
   const navItems =
     user?.role === "doctor"
       ? doctorNavItems
       : user?.role === "caregiver"
         ? caregiverNavItems
-        : patientNavItems;
+        : user?.role === "admin"
+          ? adminNavItems
+          : user?.role === "super_admin"
+            ? superAdminNavItems
+            : patientNavItems;
 
   return (
     <Modal visible={isOpen} transparent animationType="fade" onRequestClose={closeSidebar}>

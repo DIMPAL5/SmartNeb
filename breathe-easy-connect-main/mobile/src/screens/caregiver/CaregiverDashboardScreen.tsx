@@ -6,6 +6,7 @@ import { VitalsCard } from "../../components/VitalsCard";
 import { SkeletonCard } from "../../components/SkeletonLoader";
 import { OfflineBanner } from "../../components/OfflineBanner";
 import { OfflineCache } from "../../utils/offlineCache";
+import { getLocalAssignedPatientsForStaff } from "../../utils/adminRegistry";
 import { AppHaptics } from "../../utils/haptics";
 import { exportHealthSummaryPdf } from "../../utils/pdfExporter";
 
@@ -30,12 +31,19 @@ export const CaregiverDashboardScreen = () => {
         await OfflineCache.cacheCaregiverRoster(caregiverId, res.data.patients);
       }
     } catch (e: any) {
-      console.warn("Caregiver API request failed, serving cached roster:", e.message);
-      const cached = await OfflineCache.getCachedCaregiverRoster<any[]>(caregiverId);
-      if (cached) {
-        setPatients(cached.data);
+      console.warn("Caregiver API request failed, serving local/cached roster:", e.message);
+      const localAssigned = await getLocalAssignedPatientsForStaff("caregiver", caregiverId);
+      if (localAssigned.length > 0) {
+        setPatients(localAssigned);
         setIsOffline(true);
-        setLastSyncedTime(cached.formattedTime);
+        setLastSyncedTime("Local / Firebase");
+      } else {
+        const cached = await OfflineCache.getCachedCaregiverRoster<any[]>(caregiverId);
+        if (cached) {
+          setPatients(cached.data);
+          setIsOffline(true);
+          setLastSyncedTime(cached.formattedTime);
+        }
       }
     } finally {
       setLoading(false);

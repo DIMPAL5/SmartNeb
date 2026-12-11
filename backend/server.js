@@ -1675,6 +1675,114 @@ app.post(
   },
 );
 
+// List Care-Team Assignments & Staff (Admin / SuperAdmin)
+app.get(
+  "/api/v1/admin/assignments",
+  authenticateToken,
+  requireRole("admin", "super_admin"),
+  async (req, res) => {
+    try {
+      const patientWhere =
+        req.user.role === "super_admin"
+          ? { deletedAt: null }
+          : { deletedAt: null, hospitalId: req.user.hospitalId };
+      const userFilter =
+        req.user.role === "super_admin" ? {} : { user: { hospitalId: req.user.hospitalId } };
+
+      const [patients, doctors, caregivers, doctorAssignments, caregiverAssignments] =
+        await Promise.all([
+          prisma.patient.findMany({
+            where: patientWhere,
+            include: {
+              user: { select: { id: true, email: true, isActive: true } },
+              devices: true,
+              doctorAssignments: true,
+              caregiverAssignments: true,
+            },
+            orderBy: { createdAt: "desc" },
+          }),
+          prisma.doctor.findMany({
+            where: userFilter,
+            include: { user: { select: { id: true, email: true, isActive: true } } },
+          }),
+          prisma.caregiver.findMany({
+            where: userFilter,
+            include: { user: { select: { id: true, email: true, isActive: true } } },
+          }),
+          prisma.doctorPatientAssignment.findMany(),
+          prisma.caregiverPatientAssignment.findMany(),
+        ]);
+
+      res.status(200).json({
+        status: "success",
+        patients,
+        doctors,
+        caregivers,
+        doctorAssignments,
+        caregiverAssignments,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  },
+);
+
+// Assign or Unassign Patient to Doctor / Caregiver (Admin / SuperAdmin)
+app.post(
+  "/api/v1/admin/assignments",
+  authenticateToken,
+  requireRole("admin", "super_admin"),
+  async (req, res) => {
+    try {
+      const { patientId, kind, staffId, action = "assign" } = req.body;
+      if (!patientId || !kind || !staffId || !["doctor", "caregiver"].includes(kind)) {
+        return res
+          .status(400)
+          .json({ error: "patientId, kind ('doctor' | 'caregiver'), and staffId are required" });
+      }
+
+      if (kind === "doctor") {
+        if (action === "unassign") {
+          await prisma.doctorPatientAssignment.deleteMany({
+            where: { doctorId: staffId, patientId },
+          });
+        } else {
+          await prisma.doctorPatientAssignment.upsert({
+            where: { doctorId_patientId: { doctorId: staffId, patientId } },
+            update: {},
+            create: { doctorId: staffId, patientId },
+          });
+        }
+      } else {
+        if (action === "unassign") {
+          await prisma.caregiverPatientAssignment.deleteMany({
+            where: { caregiverId: staffId, patientId },
+          });
+        } else {
+          await prisma.caregiverPatientAssignment.upsert({
+            where: { caregiverId_patientId: { caregiverId: staffId, patientId } },
+            update: {},
+            create: { caregiverId: staffId, patientId },
+          });
+        }
+      }
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.user.userId,
+          actorName: req.user.fullName,
+          action: action === "unassign" ? "CARE_TEAM_UNASSIGNED" : "CARE_TEAM_ASSIGNED",
+          meta: { patientId, kind, staffId, action },
+        },
+      });
+
+      res.status(200).json({ status: "success", patientId, kind, staffId, action });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  },
+);
+
 app.get(
   "/api/v1/admin/users",
   authenticateToken,
